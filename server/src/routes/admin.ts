@@ -96,6 +96,18 @@ router.get("/dashboard", asyncHandler(async (_req, res) => {
   res.json({ ...summary, ...products });
 }));
 
+router.get("/products", asyncHandler(async (_req, res) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT p.id, p.name, p.description, p.price, p.image_url AS imageUrl,
+            p.stock_quantity AS stock, p.is_available AS isAvailable,
+            p.is_active AS isActive, p.badge, p.category_id AS categoryId,
+            c.name AS category
+     FROM products p JOIN categories c ON c.id = p.category_id
+     ORDER BY p.is_active DESC, p.sort_order, p.name`
+  );
+  res.json(rows);
+}));
+
 router.post("/products", asyncHandler(async (req, res) => {
   const schema = z.object({
     name: z.string().trim().min(2).max(150),

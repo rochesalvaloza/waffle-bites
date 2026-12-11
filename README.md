@@ -45,6 +45,7 @@ In a second terminal, run `npm run dev` and open `http://localhost:5173`.
 - Customer checkout: add products to the bag, then enter customer name, phone, optional email, pickup/delivery details, and payment method.
 - Admin login: `http://localhost:5173/admin/login`
 - Admin dashboard and customer orders: `http://localhost:5173/admin/dashboard`
+- Admin products: `http://localhost:5173/admin/products` — add, edit, archive and restore menu items
 - Admin profile: `http://localhost:5173/admin/profile` — view the signed-in account and change its email and/or password
 - Sign in using the admin email and password created in step 2.
 - Select an order in the dashboard to view customer details, address, items, totals, payment reference, and update order/payment status.
@@ -60,6 +61,17 @@ In a second terminal, run `npm run dev` and open `http://localhost:5173`.
 - Order status tracking by order number and customer phone
 - The admin dashboard's "Today's sales" figure excludes cancelled orders
 - Stock quantity reserved/decremented within the order transaction
+
+## Product management
+
+The **Products** tab in the admin portal manages the menu through the admin API:
+
+- `GET /api/admin/products` lists every product, including archived ones
+- `POST /api/admin/products` adds a product
+- `PATCH /api/admin/products/:id` edits name, category, price, stock, description, image, badge, availability and active state
+- `PATCH /api/admin/products/:id` with `{ "isActive": false }` archives a product; `{ "isActive": true }` restores it
+
+Archived products stay in the database but no longer appear in the public menu.
 
 ## Admin profile
 

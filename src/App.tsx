@@ -271,6 +271,21 @@ function Storefront() {
   );
 }
 
+type AdminCategory = { id: number; name: string; slug: string };
+type AdminProduct = {
+  id: number; name: string; description?: string | null; price: number;
+  imageUrl?: string | null; stock: number; isAvailable: number | boolean;
+  isActive: number | boolean; badge?: string | null; categoryId: number; category: string;
+};
+type ProductForm = {
+  name: string; categoryId: string; description: string; price: string;
+  stock: string; imageUrl: string; badge: string; isAvailable: boolean; isActive: boolean;
+};
+const emptyProductForm = (categoryId = ""): ProductForm => ({
+  name: "", categoryId, description: "", price: "", stock: "0",
+  imageUrl: "", badge: "", isAvailable: true, isActive: true
+});
+
 type AdminOrder = {
   id: number; orderNumber: string; customerName: string; phone: string; email?: string | null;
   fulfillmentType: string; deliveryType?: string | null; paymentMethod: string; paymentStatus: string;
@@ -288,7 +303,10 @@ function AdminPortal() {
   const [token, setToken] = useState(() => localStorage.getItem("waffly-admin-token") || "");
   const [email, setEmail] = useState("admin@example.com");
   const [password, setPassword] = useState("");
-  const [view, setView] = useState(() => window.location.pathname === "/admin/profile" ? "profile" : "dashboard");
+  const [view, setView] = useState<"dashboard" | "products" | "profile">(() => {
+    const path = window.location.pathname;
+    return path === "/admin/profile" ? "profile" : path === "/admin/products" ? "products" : "dashboard";
+  });
   const [profile, setProfile] = useState<{ id: number; email: string; createdAt?: string } | null>(null);
   const [profileForm, setProfileForm] = useState({ email: "", currentPassword: "", newPassword: "", confirmPassword: "" });
   const [profileSaving, setProfileSaving] = useState(false);
@@ -299,6 +317,12 @@ function AdminPortal() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [filter, setFilter] = useState("all");
+  const [products, setProducts] = useState<AdminProduct[]>([]);
+  const [categories, setCategories] = useState<AdminCategory[]>([]);
+  const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(null);
+  const [showProductForm, setShowProductForm] = useState(false);
+  const [productForm, setProductForm] = useState<ProductForm>(emptyProductForm());
+  const [productSaving, setProductSaving] = useState(false);
 
   async function api(path: string, options: RequestInit = {}) {
     const response = await fetch(`/api/admin${path}`, {
@@ -315,14 +339,18 @@ function AdminPortal() {
   function logout() {
     localStorage.removeItem("waffly-admin-token");
     setToken(""); setOrders([]); setSelected(null); setProfile(null);
+    setProducts([]); setEditingProduct(null); setShowProductForm(false);
     window.history.replaceState({}, "", "/admin/login");
   }
-  function goTo(next: "dashboard" | "profile") {
+  function goTo(next: "dashboard" | "products" | "profile") {
     setView(next); setError(""); setSuccess(""); setSelected(null);
-    window.history.pushState({}, "", next === "profile" ? "/admin/profile" : "/admin/dashboard");
+    window.history.pushState({}, "", next === "profile" ? "/admin/profile" : next === "products" ? "/admin/products" : "/admin/dashboard");
   }
   useEffect(() => {
-    const onPopState = () => setView(window.location.pathname === "/admin/profile" ? "profile" : "dashboard");
+    const onPopState = () => {
+      const path = window.location.pathname;
+      setView(path === "/admin/profile" ? "profile" : path === "/admin/products" ? "products" : "dashboard");
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
@@ -364,6 +392,79 @@ function AdminPortal() {
     } finally { setProfileSaving(false); }
   }
   useEffect(() => { if (token && view === "profile") loadProfile(); }, [token, view]);
+
+  async function loadProducts() {
+    setLoading(true); setError("");
+    try {
+      const [list, cats] = await Promise.all([api("/products"), api("/categories")]);
+      setProducts(list); setCategories(cats);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not load products."); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { if (token && view === "products") loadProducts(); }, [token, view]);
+
+  function startAddProduct() {
+    setEditingProduct(null);
+    setProductForm(emptyProductForm(categories[0] ? String(categories[0].id) : ""));
+    setShowProductForm(true); setError(""); setSuccess("");
+  }
+  function startEditProduct(product: AdminProduct) {
+    setEditingProduct(product);
+    setProductForm({
+      name: product.name,
+      categoryId: String(product.categoryId),
+      description: product.description || "",
+      price: String(product.price),
+      stock: String(product.stock),
+      imageUrl: product.imageUrl || "",
+      badge: product.badge || "",
+      isAvailable: Boolean(product.isAvailable),
+      isActive: Boolean(product.isActive)
+    });
+    setShowProductForm(true); setError(""); setSuccess("");
+  }
+  async function saveProduct(e: React.FormEvent) {
+    e.preventDefault(); setError(""); setSuccess("");
+    if (!productForm.name.trim() || !productForm.categoryId || Number(productForm.price) <= 0 || Number(productForm.stock) < 0) {
+      setError("Name, category, a positive price and a valid stock count are required."); return;
+    }
+    setProductSaving(true);
+    try {
+      const imageUrl = productForm.imageUrl.trim();
+      const badge = productForm.badge.trim();
+      const payload = {
+        name: productForm.name.trim(),
+        categoryId: Number(productForm.categoryId),
+        description: productForm.description.trim(),
+        price: Number(productForm.price),
+        stock: Number(productForm.stock),
+        imageUrl: editingProduct ? (imageUrl || null) : imageUrl,
+        badge: editingProduct ? (badge || null) : badge,
+        isAvailable: productForm.isAvailable,
+        isActive: productForm.isActive
+      };
+      if (editingProduct) {
+        await api(`/products/${editingProduct.id}`, { method: "PATCH", body: JSON.stringify(payload) });
+        setSuccess(`${payload.name} updated.`);
+      } else {
+        await api("/products", { method: "POST", body: JSON.stringify(payload) });
+        setSuccess(`${payload.name} added to the menu.`);
+      }
+      setShowProductForm(false); setEditingProduct(null);
+      await loadProducts();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save the product.");
+    } finally { setProductSaving(false); }
+  }
+  async function toggleProductActive(product: AdminProduct) {
+    setError(""); setSuccess("");
+    try {
+      await api(`/products/${product.id}`, { method: "PATCH", body: JSON.stringify({ isActive: !product.isActive }) });
+      setSuccess(`${product.name} ${product.isActive ? "archived" : "restored"}.`);
+      await loadProducts();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not update the product."); }
+  }
+
   async function loadDashboard() {
     setLoading(true); setError("");
     try {
@@ -411,6 +512,70 @@ function AdminPortal() {
       setSuccess(`Payment status for ${order.orderNumber} updated.`);
       const fresh = await api(`/orders/${order.id}`); setSelected(fresh); await loadDashboard();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not update payment status."); }
+  }
+
+  function renderProducts() {
+    const inputClass = "mt-1 w-full rounded-xl border border-[#eadbc9] bg-[#fffaf2] px-3 py-2.5 text-sm outline-none focus:border-[#e9873e]";
+    const emojiFor = (category: string) => category === "Mini Donuts" ? "🍩" : category === "Drinks" ? "🥤" : category === "Cheese Waffles" ? "🧀" : "🧇";
+    return <div>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><p className="text-xs font-black uppercase tracking-[.2em] text-[#bd6b35]">Catalog</p><h1 className="mt-1 text-3xl font-black">Products</h1><p className="mt-1 text-sm text-[#927c6b]">Add new items, edit prices and stock, or archive and restore products.</p></div>
+        <div className="flex gap-2">
+          <button onClick={loadProducts} className="rounded-full border border-[#eadbc9] bg-white px-4 py-2 text-xs font-bold">↻ Refresh</button>
+          <button onClick={startAddProduct} className="rounded-full bg-[#e9873e] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#d97732]">+ Add product</button>
+        </div>
+      </div>
+      {error && <p className="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}{success && <p className="mt-5 rounded-xl bg-green-50 p-3 text-sm text-green-800">{success}</p>}
+
+      {showProductForm && <form onSubmit={saveProduct} className="mt-5 grid gap-4 rounded-2xl border border-[#eadbc9] bg-white p-5 sm:grid-cols-2">
+        <h2 className="text-lg font-black sm:col-span-2">{editingProduct ? `Edit ${editingProduct.name}` : "Add a new product"}</h2>
+        <label className="block text-xs font-bold text-[#806957]">Product name
+          <input required value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className={inputClass} placeholder="e.g. Choco Mini Donuts" />
+        </label>
+        <label className="block text-xs font-bold text-[#806957]">Category
+          <select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value })} className={inputClass}>
+            <option value="">Select a category</option>
+            {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+        <label className="block text-xs font-bold text-[#806957]">Price (₱)
+          <input required type="number" min="0.01" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className={inputClass} placeholder="49.00" />
+        </label>
+        <label className="block text-xs font-bold text-[#806957]">Stock quantity
+          <input required type="number" min="0" step="1" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className={inputClass} />
+        </label>
+        <label className="block text-xs font-bold text-[#806957] sm:col-span-2">Description
+          <textarea rows={2} value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} className={inputClass} placeholder="A short description for the menu" />
+        </label>
+        <label className="block text-xs font-bold text-[#806957]">Image URL
+          <input type="url" value={productForm.imageUrl} onChange={e => setProductForm({ ...productForm, imageUrl: e.target.value })} className={inputClass} placeholder="/products/hotdog-waffle.jpg" />
+        </label>
+        <label className="block text-xs font-bold text-[#806957]">Badge
+          <input value={productForm.badge} onChange={e => setProductForm({ ...productForm, badge: e.target.value })} className={inputClass} placeholder="Best seller" />
+        </label>
+        <label className="flex items-center gap-2 text-xs font-bold text-[#806957]"><input type="checkbox" checked={productForm.isAvailable} onChange={e => setProductForm({ ...productForm, isAvailable: e.target.checked })} className="h-4 w-4 accent-[#e9873e]" /> Available to order</label>
+        <label className="flex items-center gap-2 text-xs font-bold text-[#806957]"><input type="checkbox" checked={productForm.isActive} onChange={e => setProductForm({ ...productForm, isActive: e.target.checked })} className="h-4 w-4 accent-[#e9873e]" /> Active (visible in catalog)</label>
+        <div className="flex gap-2 sm:col-span-2">
+          <button disabled={productSaving} className="rounded-xl bg-[#4a2e20] px-5 py-3 text-sm font-extrabold text-white disabled:opacity-60">{productSaving ? "Saving…" : editingProduct ? "Save changes" : "Add product"}</button>
+          <button type="button" onClick={() => { setShowProductForm(false); setEditingProduct(null); }} className="rounded-xl border border-[#eadbc9] px-5 py-3 text-sm font-bold">Cancel</button>
+        </div>
+      </form>}
+
+      <div className="mt-5 overflow-hidden rounded-2xl border border-[#efdfcc] bg-white">
+        <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm">
+          <thead className="bg-[#fff3e3] text-xs text-[#806957]"><tr><th className="px-4 py-3">Product</th><th className="px-4 py-3">Category</th><th className="px-4 py-3">Price</th><th className="px-4 py-3">Stock</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
+          <tbody>{products.map(p => <tr key={p.id} className="border-t border-[#f3e9dd]">
+            <td className="px-4 py-3"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#fff0dd] text-xl">{p.imageUrl ? <img src={p.imageUrl} alt="" className="h-full w-full object-cover" /> : emojiFor(p.category)}</span><div><p className="font-bold">{p.name}</p>{p.badge && <span className="text-[10px] font-bold text-[#b66b35]">{p.badge}</span>}</div></div></td>
+            <td className="px-4 py-3">{p.category}</td>
+            <td className="px-4 py-3 font-bold">{adminMoney(Number(p.price))}</td>
+            <td className="px-4 py-3">{p.stock}</td>
+            <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${p.isActive ? "bg-green-100 text-green-800" : "bg-gray-100 text-gray-600"}`}>{p.isActive ? "Active" : "Archived"}</span> <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${p.isAvailable ? "bg-blue-100 text-blue-800" : "bg-red-100 text-red-700"}`}>{p.isAvailable ? "Available" : "Unavailable"}</span></td>
+            <td className="px-4 py-3 text-right"><div className="flex justify-end gap-2"><button onClick={() => startEditProduct(p)} className="rounded-full border border-[#eadbc9] px-3 py-1.5 text-xs font-bold hover:bg-[#fff0dd]">Edit</button><button onClick={() => toggleProductActive(p)} className="rounded-full border border-[#eadbc9] px-3 py-1.5 text-xs font-bold hover:bg-[#fff0dd]">{p.isActive ? "Archive" : "Restore"}</button></div></td>
+          </tr>)}</tbody>
+        </table></div>
+        {!products.length && <div className="p-10 text-center text-sm text-[#927c6b]">{loading ? "Loading products…" : "No products found."}</div>}
+      </div>
+    </div>;
   }
 
   function renderProfile() {
@@ -465,9 +630,9 @@ function AdminPortal() {
 
   const visibleOrders = filter === "all" ? orders : orders.filter(o => o.orderStatus === filter);
   return <div className="min-h-screen bg-[#fffaf2] text-[#39291f]">
-    <header className="sticky top-0 z-20 border-b border-[#efdfcc] bg-white/95 backdrop-blur"><div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6"><a href="/" className="text-xl font-black">🧇 waffly <span className="text-[#d97732]">bites</span> <span className="ml-2 text-xs font-bold uppercase tracking-widest text-[#9a806c]">Admin</span></a><div className="flex items-center gap-2 sm:gap-3"><button onClick={() => goTo("dashboard")} className={`rounded-full px-3 py-2 text-xs font-bold ${view === "dashboard" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Dashboard</button><button onClick={() => goTo("profile")} className={`rounded-full px-3 py-2 text-xs font-bold ${view === "profile" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Profile</button><span className="hidden text-xs font-semibold text-[#806957] lg:block">{email}</span><button onClick={logout} className="rounded-full border border-[#eadbc9] px-4 py-2 text-xs font-bold hover:bg-[#fff0dd]">Log out</button></div></div></header>
+    <header className="sticky top-0 z-20 border-b border-[#efdfcc] bg-white/95 backdrop-blur"><div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6"><a href="/" className="text-xl font-black">🧇 waffly <span className="text-[#d97732]">bites</span> <span className="ml-2 text-xs font-bold uppercase tracking-widest text-[#9a806c]">Admin</span></a><div className="flex items-center gap-2 sm:gap-3"><button onClick={() => goTo("dashboard")} className={`rounded-full px-3 py-2 text-xs font-bold ${view === "dashboard" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Dashboard</button><button onClick={() => goTo("products")} className={`rounded-full px-3 py-2 text-xs font-bold ${view === "products" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Products</button><button onClick={() => goTo("profile")} className={`rounded-full px-3 py-2 text-xs font-bold ${view === "profile" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Profile</button><span className="hidden text-xs font-semibold text-[#806957] lg:block">{email}</span><button onClick={logout} className="rounded-full border border-[#eadbc9] px-4 py-2 text-xs font-bold hover:bg-[#fff0dd]">Log out</button></div></div></header>
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-      {view === "profile" ? renderProfile() : <>
+      {view === "profile" ? renderProfile() : view === "products" ? renderProducts() : <>
       <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-[.2em] text-[#bd6b35]">Store management</p><h1 className="mt-1 text-3xl font-black">Dashboard</h1><p className="mt-1 text-sm text-[#927c6b]">View sales activity and manage customer orders.</p></div><button onClick={loadDashboard} className="rounded-full border border-[#eadbc9] bg-white px-4 py-2 text-xs font-bold">↻ Refresh</button></div>
       {error && <p className="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}{success && <p className="mt-5 rounded-xl bg-green-50 p-3 text-sm text-green-800">{success}</p>}
       <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[{label:"Total orders",value:dashboard.totalOrders},{label:"Today's sales",value:adminMoney(Number(dashboard.todaySales))},{label:"Pending orders",value:dashboard.pendingOrders},{label:"Active products",value:dashboard.activeProducts}].map(item => <div key={item.label} className="rounded-2xl border border-[#efdfcc] bg-white p-5"><p className="text-xs font-bold text-[#927c6b]">{item.label}</p><p className="mt-2 text-2xl font-black">{item.value}</p></div>)}</div>
