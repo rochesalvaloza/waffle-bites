@@ -58,6 +58,7 @@ In a second terminal, run `npm run dev` and open `http://localhost:5173`.
 - Own rider or third-party delivery
 - GCash payments require manual verification by an admin
 - Order status tracking by order number and customer phone
+- The admin dashboard's "Today's sales" figure excludes cancelled orders
 - Stock quantity reserved/decremented within the order transaction
 
 ## Admin profile
