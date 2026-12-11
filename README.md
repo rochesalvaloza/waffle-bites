@@ -45,6 +45,7 @@ In a second terminal, run `npm run dev` and open `http://localhost:5173`.
 - Customer checkout: add products to the bag, then enter customer name, phone, optional email, pickup/delivery details, and payment method.
 - Admin login: `http://localhost:5173/admin/login`
 - Admin dashboard and customer orders: `http://localhost:5173/admin/dashboard`
+- Admin profile: `http://localhost:5173/admin/profile` — view the signed-in account and change its email and/or password
 - Sign in using the admin email and password created in step 2.
 - Select an order in the dashboard to view customer details, address, items, totals, payment reference, and update order/payment status.
 
@@ -58,6 +59,16 @@ In a second terminal, run `npm run dev` and open `http://localhost:5173`.
 - GCash payments require manual verification by an admin
 - Order status tracking by order number and customer phone
 - Stock quantity reserved/decremented within the order transaction
+
+## Admin profile
+
+The admin portal has a **Profile** tab at `/admin/profile`. It loads the signed-in account with `GET /api/admin/profile` and saves changes with `PATCH /api/admin/profile`.
+
+- Change the login email and/or password from one form.
+- Your **current password** is required for every change.
+- New passwords must be at least 12 characters and are stored as bcrypt hashes.
+- Email addresses are normalized to lowercase and checked against other admin accounts.
+- You stay signed in after saving (the session is tied to the admin ID).
 
 ## GCash payment details
 

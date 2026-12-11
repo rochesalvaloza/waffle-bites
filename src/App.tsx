@@ -288,6 +288,10 @@ function AdminPortal() {
   const [token, setToken] = useState(() => localStorage.getItem("waffly-admin-token") || "");
   const [email, setEmail] = useState("admin@example.com");
   const [password, setPassword] = useState("");
+  const [view, setView] = useState(() => window.location.pathname === "/admin/profile" ? "profile" : "dashboard");
+  const [profile, setProfile] = useState<{ id: number; email: string; createdAt?: string } | null>(null);
+  const [profileForm, setProfileForm] = useState({ email: "", currentPassword: "", newPassword: "", confirmPassword: "" });
+  const [profileSaving, setProfileSaving] = useState(false);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [selected, setSelected] = useState<OrderDetail | null>(null);
   const [dashboard, setDashboard] = useState({ totalOrders: 0, todaySales: 0, pendingOrders: 0, activeProducts: 0 });
@@ -310,9 +314,56 @@ function AdminPortal() {
   }
   function logout() {
     localStorage.removeItem("waffly-admin-token");
-    setToken(""); setOrders([]); setSelected(null);
+    setToken(""); setOrders([]); setSelected(null); setProfile(null);
     window.history.replaceState({}, "", "/admin/login");
   }
+  function goTo(next: "dashboard" | "profile") {
+    setView(next); setError(""); setSuccess(""); setSelected(null);
+    window.history.pushState({}, "", next === "profile" ? "/admin/profile" : "/admin/dashboard");
+  }
+  useEffect(() => {
+    const onPopState = () => setView(window.location.pathname === "/admin/profile" ? "profile" : "dashboard");
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+  async function loadProfile() {
+    setLoading(true); setError("");
+    try {
+      const data = await api("/profile");
+      setProfile(data);
+      setEmail(data.email);
+      setProfileForm(current => ({ ...current, email: data.email }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load your profile.");
+    } finally { setLoading(false); }
+  }
+  async function saveProfile(e: React.FormEvent) {
+    e.preventDefault(); setError(""); setSuccess("");
+    if (profileForm.newPassword !== profileForm.confirmPassword) {
+      setError("New passwords do not match."); return;
+    }
+    const payload: { currentPassword: string; email?: string; newPassword?: string } = {
+      currentPassword: profileForm.currentPassword
+    };
+    if (profileForm.email.trim() && profileForm.email.trim() !== profile?.email) {
+      payload.email = profileForm.email.trim();
+    }
+    if (profileForm.newPassword) payload.newPassword = profileForm.newPassword;
+    if (!payload.email && !payload.newPassword) {
+      setError("Enter a new email or a new password."); return;
+    }
+    setProfileSaving(true);
+    try {
+      const data = await api("/profile", { method: "PATCH", body: JSON.stringify(payload) });
+      setSuccess(data.message || "Profile updated.");
+      setEmail(data.email || profileForm.email);
+      setProfile(current => current ? { ...current, email: data.email } : current);
+      setProfileForm(current => ({ ...current, currentPassword: "", newPassword: "", confirmPassword: "" }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update your profile.");
+    } finally { setProfileSaving(false); }
+  }
+  useEffect(() => { if (token && view === "profile") loadProfile(); }, [token, view]);
   async function loadDashboard() {
     setLoading(true); setError("");
     try {
@@ -329,7 +380,9 @@ function AdminPortal() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Login failed.");
       localStorage.setItem("waffly-admin-token", data.token);
-      setToken(data.token); setPassword(""); window.history.pushState({}, "", "/admin/dashboard");
+      setToken(data.token); setPassword(""); setView("dashboard");
+      if (data.admin?.email) setEmail(data.admin.email);
+      window.history.pushState({}, "", "/admin/dashboard");
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to sign in."); }
     finally { setLoading(false); }
   }
@@ -356,6 +409,41 @@ function AdminPortal() {
     } catch (e) { setError(e instanceof Error ? e.message : "Could not update payment status."); }
   }
 
+  function renderProfile() {
+    return <div className="max-w-3xl">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><p className="text-xs font-black uppercase tracking-[.2em] text-[#bd6b35]">Your account</p><h1 className="mt-1 text-3xl font-black">Admin profile</h1><p className="mt-1 text-sm text-[#927c6b]">View your account details and change your login email or password.</p></div>
+        <button onClick={loadProfile} className="rounded-full border border-[#eadbc9] bg-white px-4 py-2 text-xs font-bold">↻ Refresh</button>
+      </div>
+      {error && <p className="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}{success && <p className="mt-5 rounded-xl bg-green-50 p-3 text-sm text-green-800">{success}</p>}
+      <div className="mt-7 rounded-2xl border border-[#efdfcc] bg-white p-6">
+        <div className="flex items-center gap-4">
+          <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#f8c47e] text-2xl">🧇</div>
+          <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-widest text-[#bd6b35]">Signed in as</p><p className="truncate text-lg font-black">{profile?.email || email}</p><p className="mt-0.5 text-xs text-[#927c6b]">Administrator · {profile?.createdAt ? `Joined ${new Date(profile.createdAt).toLocaleDateString()}` : `Account #${profile?.id ?? "—"}`}</p></div>
+        </div>
+      </div>
+      <form onSubmit={saveProfile} className="mt-5 space-y-4 rounded-2xl border border-[#efdfcc] bg-white p-6">
+        <h2 className="text-lg font-black">Change login details</h2>
+        <label className="block text-xs font-bold text-[#806957]">New email
+          <input type="email" value={profileForm.email} onChange={e => setProfileForm({ ...profileForm, email: e.target.value })} className="mt-1 w-full rounded-xl border border-[#eadbc9] bg-[#fffaf2] px-4 py-3 text-sm outline-none focus:border-[#e9873e]" placeholder="you@example.com" />
+        </label>
+        <label className="block text-xs font-bold text-[#806957]">Current password <span className="text-red-600">*</span>
+          <input required type="password" value={profileForm.currentPassword} onChange={e => setProfileForm({ ...profileForm, currentPassword: e.target.value })} className="mt-1 w-full rounded-xl border border-[#eadbc9] bg-[#fffaf2] px-4 py-3 text-sm outline-none focus:border-[#e9873e]" placeholder="Required to save any change" />
+        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block text-xs font-bold text-[#806957]">New password
+            <input type="password" minLength={12} value={profileForm.newPassword} onChange={e => setProfileForm({ ...profileForm, newPassword: e.target.value })} className="mt-1 w-full rounded-xl border border-[#eadbc9] bg-[#fffaf2] px-4 py-3 text-sm outline-none focus:border-[#e9873e]" placeholder="At least 12 characters" />
+          </label>
+          <label className="block text-xs font-bold text-[#806957]">Confirm new password
+            <input type="password" minLength={12} value={profileForm.confirmPassword} onChange={e => setProfileForm({ ...profileForm, confirmPassword: e.target.value })} className="mt-1 w-full rounded-xl border border-[#eadbc9] bg-[#fffaf2] px-4 py-3 text-sm outline-none focus:border-[#e9873e]" placeholder="Repeat new password" />
+          </label>
+        </div>
+        <p className="text-[11px] leading-4 text-[#927c6b]">Your current password is required for every change. Leave the new password fields blank to keep your password.</p>
+        <button disabled={profileSaving || loading} className="w-full rounded-xl bg-[#4a2e20] px-4 py-3.5 text-sm font-extrabold text-white hover:bg-[#65432e] disabled:opacity-60">{profileSaving ? "Saving…" : "Save changes"}</button>
+      </form>
+    </div>;
+  }
+
   if (!token) return <div className="min-h-screen bg-[#fffaf2] px-4 py-10 text-[#39291f]">
     <div className="mx-auto max-w-md rounded-[2rem] border border-[#f0e4d5] bg-white p-7 shadow-xl sm:p-9">
       <a href="/" className="text-sm font-bold text-[#b66b35]">← Back to Waffly Bites</a>
@@ -373,13 +461,15 @@ function AdminPortal() {
 
   const visibleOrders = filter === "all" ? orders : orders.filter(o => o.orderStatus === filter);
   return <div className="min-h-screen bg-[#fffaf2] text-[#39291f]">
-    <header className="sticky top-0 z-20 border-b border-[#efdfcc] bg-white/95 backdrop-blur"><div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6"><a href="/" className="text-xl font-black">🧇 waffly <span className="text-[#d97732]">bites</span> <span className="ml-2 text-xs font-bold uppercase tracking-widest text-[#9a806c]">Admin</span></a><div className="flex items-center gap-3"><span className="hidden text-xs font-semibold text-[#806957] sm:block">{email}</span><button onClick={logout} className="rounded-full border border-[#eadbc9] px-4 py-2 text-xs font-bold hover:bg-[#fff0dd]">Log out</button></div></div></header>
+    <header className="sticky top-0 z-20 border-b border-[#efdfcc] bg-white/95 backdrop-blur"><div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6"><a href="/" className="text-xl font-black">🧇 waffly <span className="text-[#d97732]">bites</span> <span className="ml-2 text-xs font-bold uppercase tracking-widest text-[#9a806c]">Admin</span></a><div className="flex items-center gap-2 sm:gap-3"><button onClick={() => goTo("dashboard")} className={`rounded-full px-3 py-2 text-xs font-bold ${view === "dashboard" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Dashboard</button><button onClick={() => goTo("profile")} className={`rounded-full px-3 py-2 text-xs font-bold ${view === "profile" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Profile</button><span className="hidden text-xs font-semibold text-[#806957] lg:block">{email}</span><button onClick={logout} className="rounded-full border border-[#eadbc9] px-4 py-2 text-xs font-bold hover:bg-[#fff0dd]">Log out</button></div></div></header>
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+      {view === "profile" ? renderProfile() : <>
       <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-[.2em] text-[#bd6b35]">Store management</p><h1 className="mt-1 text-3xl font-black">Dashboard</h1><p className="mt-1 text-sm text-[#927c6b]">View sales activity and manage customer orders.</p></div><button onClick={loadDashboard} className="rounded-full border border-[#eadbc9] bg-white px-4 py-2 text-xs font-bold">↻ Refresh</button></div>
       {error && <p className="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}{success && <p className="mt-5 rounded-xl bg-green-50 p-3 text-sm text-green-800">{success}</p>}
       <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[{label:"Total orders",value:dashboard.totalOrders},{label:"Today's sales",value:adminMoney(Number(dashboard.todaySales))},{label:"Pending orders",value:dashboard.pendingOrders},{label:"Active products",value:dashboard.activeProducts}].map(item => <div key={item.label} className="rounded-2xl border border-[#efdfcc] bg-white p-5"><p className="text-xs font-bold text-[#927c6b]">{item.label}</p><p className="mt-2 text-2xl font-black">{item.value}</p></div>)}</div>
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">Customer Orders</h2><p className="mt-1 text-xs text-[#927c6b]">Select an order to see the customer's full details and items.</p></div><select value={filter} onChange={e => setFilter(e.target.value)} className="rounded-xl border border-[#eadbc9] bg-white px-3 py-2 text-sm"><option value="all">All orders</option>{["pending","confirmed","preparing","ready","out_for_delivery","completed","cancelled"].map(s => <option key={s} value={s}>{statusLabel(s)}</option>)}</select></div>
       <div className="mt-4 overflow-hidden rounded-2xl border border-[#efdfcc] bg-white"><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-[#fff3e3] text-xs text-[#806957]"><tr><th className="px-4 py-3">Order</th><th className="px-4 py-3">Customer</th><th className="px-4 py-3">Contact</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Payment</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Total</th></tr></thead><tbody>{visibleOrders.map(order => <tr key={order.id} onClick={() => openOrder(order)} className="cursor-pointer border-t border-[#f3e9dd] hover:bg-[#fffaf2]"><td className="px-4 py-4 font-bold text-[#b66b35]">{order.orderNumber}</td><td className="px-4 py-4 font-semibold">{order.customerName}</td><td className="px-4 py-4">{order.phone}</td><td className="px-4 py-4">{statusLabel(order.fulfillmentType)}</td><td className="px-4 py-4">{order.paymentMethod.toUpperCase()}<span className="block text-[10px] text-[#927c6b]">{statusLabel(order.paymentStatus)}</span></td><td className="px-4 py-4"><span className="rounded-full bg-[#fff0dd] px-3 py-1 text-[11px] font-bold text-[#a35d2e]">{statusLabel(order.orderStatus)}</span></td><td className="px-4 py-4 text-right font-black">{adminMoney(Number(order.total))}</td></tr>)}</tbody></table></div>{!visibleOrders.length && <div className="p-10 text-center"><div className="text-4xl">🧾</div><p className="mt-3 font-bold">{loading ? "Loading orders…" : "No orders found yet"}</p><p className="mt-1 text-xs text-[#927c6b]">New customer orders will appear here after checkout is connected.</p></div>}</div>
+      </>}
     </main>
     {selected && <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onClick={() => setSelected(null)}><section onClick={e => e.stopPropagation()} className="h-full w-full max-w-xl overflow-y-auto bg-[#fffaf2] p-5 shadow-2xl sm:p-7"><div className="flex items-start justify-between"><div><p className="text-xs font-black uppercase tracking-widest text-[#bd6b35]">Order details</p><h2 className="mt-1 text-2xl font-black">{selected.orderNumber}</h2><p className="mt-1 text-xs text-[#927c6b]">{new Date(selected.createdAt).toLocaleString()}</p></div><button onClick={() => setSelected(null)} className="rounded-full bg-white px-3 py-2 text-sm font-bold">✕</button></div>
       <div className="mt-6 rounded-2xl border border-[#efdfcc] bg-white p-5"><h3 className="font-black">Customer information</h3><dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-4 text-sm"><div><dt className="text-[11px] text-[#927c6b]">Full name</dt><dd className="mt-1 font-bold">{selected.customerName}</dd></div><div><dt className="text-[11px] text-[#927c6b]">Phone number</dt><dd className="mt-1 font-bold">{selected.phone}</dd></div><div className="col-span-2"><dt className="text-[11px] text-[#927c6b]">Email</dt><dd className="mt-1 font-semibold">{selected.email || "Not provided"}</dd></div><div className="col-span-2"><dt className="text-[11px] text-[#927c6b]">Fulfillment</dt><dd className="mt-1 font-semibold">{statusLabel(selected.fulfillmentType)}{selected.deliveryType ? ` · ${statusLabel(selected.deliveryType)} rider` : ""}</dd></div><div className="col-span-2"><dt className="text-[11px] text-[#927c6b]">Delivery address</dt><dd className="mt-1 font-semibold">{selected.deliveryAddress || "Store pickup"}</dd></div>{selected.landmark && <div className="col-span-2"><dt className="text-[11px] text-[#927c6b]">Landmark</dt><dd className="mt-1 font-semibold">{selected.landmark}</dd></div>}</dl></div>

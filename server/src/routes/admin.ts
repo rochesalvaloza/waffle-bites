@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { pool } from "../config/db.js";
 import { env } from "../config/env.js";
-import { requireAdmin } from "../middleware/auth.js";
+import { requireAdmin, type AdminRequest } from "../middleware/auth.js";
 import { asyncHandler } from "../utils/http.js";
 
 const router = Router();
@@ -27,6 +27,63 @@ router.post("/login", asyncHandler(async (req, res) => {
 }));
 
 router.use(requireAdmin);
+
+router.get("/profile", asyncHandler(async (req, res) => {
+  const adminId = Number((req as AdminRequest).adminId);
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    "SELECT id, email, created_at AS createdAt FROM admins WHERE id = ? AND is_active = 1 LIMIT 1",
+    [adminId]
+  );
+  if (!rows.length) return res.status(404).json({ message: "Admin account not found." });
+  res.json(rows[0]);
+}));
+
+router.patch("/profile", asyncHandler(async (req, res) => {
+  const schema = z.object({
+    email: z.string().trim().email().optional(),
+    currentPassword: z.string().min(1, "Enter your current password."),
+    newPassword: z.string().min(12, "New password must be at least 12 characters.").optional()
+  }).refine(data => Boolean(data.email || data.newPassword), {
+    message: "Enter a new email or a new password."
+  });
+
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: parsed.error.issues[0]?.message || "Invalid profile details." });
+  }
+
+  const adminId = Number((req as AdminRequest).adminId);
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    "SELECT id, email, password_hash FROM admins WHERE id = ? AND is_active = 1 LIMIT 1",
+    [adminId]
+  );
+  const admin = rows[0];
+  if (!admin) return res.status(404).json({ message: "Admin account not found." });
+
+  if (!(await bcrypt.compare(parsed.data.currentPassword, String(admin.password_hash)))) {
+    return res.status(401).json({ message: "Current password is incorrect." });
+  }
+
+  const nextEmail = parsed.data.email ? parsed.data.email.toLowerCase() : String(admin.email);
+  if (nextEmail !== String(admin.email)) {
+    const [taken] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM admins WHERE email = ? AND id <> ? LIMIT 1",
+      [nextEmail, adminId]
+    );
+    if (taken.length) return res.status(409).json({ message: "That email is already in use." });
+  }
+
+  const nextHash = parsed.data.newPassword
+    ? await bcrypt.hash(parsed.data.newPassword, 12)
+    : String(admin.password_hash);
+
+  await pool.execute<ResultSetHeader>(
+    "UPDATE admins SET email = ?, password_hash = ? WHERE id = ?",
+    [nextEmail, nextHash, adminId]
+  );
+
+  res.json({ message: "Admin profile updated.", email: nextEmail });
+}));
 
 router.get("/dashboard", asyncHandler(async (_req, res) => {
   const [[summary]] = await pool.query<RowDataPacket[]>(
