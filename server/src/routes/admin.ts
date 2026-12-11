@@ -87,7 +87,7 @@ router.patch("/profile", asyncHandler(async (req, res) => {
 
 router.get("/dashboard", asyncHandler(async (_req, res) => {
   const [[summary]] = await pool.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS totalOrders,
+    `SELECT COUNT(CASE WHEN order_status <> 'cancelled' THEN 1 END) AS totalOrders,
       COALESCE(SUM(CASE WHEN DATE(created_at) = CURDATE() AND order_status <> 'cancelled' THEN total ELSE 0 END), 0) AS todaySales,
       SUM(CASE WHEN order_status = 'pending' THEN 1 ELSE 0 END) AS pendingOrders
      FROM orders`
