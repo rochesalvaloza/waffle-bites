@@ -150,7 +150,7 @@ function Storefront() {
           unitPrice: unitPrice(line)
         }))
       }) });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Unable to place your order.");
       const gcashNote = paymentMethod === "gcash"
         ? ` Please pay ${money(Number(data.total))} to ${GCASH.accountName} (${GCASH.accountNumber}) using the QR code and enter your GCash reference number so we can verify it.`
@@ -377,8 +377,12 @@ function AdminPortal() {
     e.preventDefault(); setLoading(true); setError("");
     try {
       const response = await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || "Login failed.");
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || (response.status === 429
+          ? "Too many login attempts. Please wait a few minutes and try again."
+          : "Login failed. Please try again."));
+      }
       localStorage.setItem("waffly-admin-token", data.token);
       setToken(data.token); setPassword(""); setView("dashboard");
       if (data.admin?.email) setEmail(data.admin.email);
