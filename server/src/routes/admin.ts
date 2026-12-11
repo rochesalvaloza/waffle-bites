@@ -199,12 +199,70 @@ router.patch("/orders/:id/status", asyncHandler(async (req, res) => {
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "Invalid order status." });
-  const [result] = await pool.execute<ResultSetHeader>(
-    "UPDATE orders SET order_status = ?, payment_status = COALESCE(?, payment_status) WHERE id = ?",
-    [parsed.data.orderStatus, parsed.data.paymentStatus ?? null, Number(req.params.id)]
-  );
-  if (!result.affectedRows) return res.status(404).json({ message: "Order not found." });
-  res.json({ message: "Order updated." });
+
+  const orderId = Number(req.params.id);
+  const cancelling = parsed.data.orderStatus === "cancelled";
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const [orders] = await connection.execute<RowDataPacket[]>(
+      "SELECT stock_deducted FROM orders WHERE id = ? FOR UPDATE", [orderId]
+    );
+    if (!orders.length) {
+      await connection.rollback();
+      return res.status(404).json({ message: "Order not found." });
+    }
+
+    const wasDeducted = Boolean(orders[0].stock_deducted);
+    const [items] = await connection.execute<RowDataPacket[]>(
+      "SELECT product_id, quantity, pieces, product_name FROM order_items WHERE order_id = ?", [orderId]
+    );
+
+    const stockQty = (item: RowDataPacket) => {
+      const namePieces = Number(String(item.product_name ?? "").match(/\((\d+)\s+pcs\)/)?.[1] || 0);
+      return Number(item.pieces) || namePieces || Number(item.quantity);
+    };
+
+    if (cancelling && wasDeducted) {
+      // Cancelled order: give the reserved pieces back to stock.
+      for (const item of items) {
+        if (item.product_id == null) continue;
+        await connection.execute(
+          "UPDATE products SET stock_quantity = stock_quantity + ? WHERE id = ?",
+          [stockQty(item), item.product_id]
+        );
+      }
+    } else if (!cancelling && !wasDeducted) {
+      // Order reopened from cancelled: reserve the pieces again.
+      for (const item of items) {
+        if (item.product_id == null) continue;
+        const qty = stockQty(item);
+        const [products] = await connection.execute<RowDataPacket[]>(
+          "SELECT stock_quantity FROM products WHERE id = ? FOR UPDATE", [item.product_id]
+        );
+        if (!products.length || Number(products[0].stock_quantity) < qty) {
+          throw new Error("Insufficient stock to reopen this order.");
+        }
+        await connection.execute(
+          "UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ?",
+          [qty, item.product_id]
+        );
+      }
+    }
+
+    await connection.execute(
+      "UPDATE orders SET order_status = ?, payment_status = COALESCE(?, payment_status), stock_deducted = ? WHERE id = ?",
+      [parsed.data.orderStatus, parsed.data.paymentStatus ?? null, cancelling ? 0 : 1, orderId]
+    );
+    await connection.commit();
+    res.json({ message: cancelling ? "Order cancelled. Product stock was restored." : "Order updated." });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }));
 
 router.get("/categories", asyncHandler(async (_req, res) => {

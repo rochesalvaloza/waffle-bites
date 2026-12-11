@@ -464,6 +464,20 @@ function AdminPortal() {
       await loadProducts();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not update the product."); }
   }
+  async function restockProduct(product: AdminProduct) {
+    const raw = window.prompt(`How many pieces to add to ${product.name}?`, "10");
+    if (raw === null) return;
+    const amount = Number(raw);
+    if (!Number.isInteger(amount) || amount <= 0) {
+      setError("Enter a positive whole number to restock."); return;
+    }
+    setError(""); setSuccess("");
+    try {
+      await api(`/products/${product.id}`, { method: "PATCH", body: JSON.stringify({ stock: Number(product.stock) + amount }) });
+      setSuccess(`Added ${amount} to ${product.name}. New stock: ${Number(product.stock) + amount}.`);
+      await loadProducts();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not restock the product."); }
+  }
 
   async function loadDashboard() {
     setLoading(true); setError("");
@@ -570,7 +584,7 @@ function AdminPortal() {
             <td className="px-4 py-3 font-bold">{adminMoney(Number(p.price))}</td>
             <td className="px-4 py-3">{p.stock}</td>
             <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${p.isActive ? "bg-green-100 text-green-800" : "bg-gray-100 text-gray-600"}`}>{p.isActive ? "Active" : "Archived"}</span> <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${p.isAvailable ? "bg-blue-100 text-blue-800" : "bg-red-100 text-red-700"}`}>{p.isAvailable ? "Available" : "Unavailable"}</span></td>
-            <td className="px-4 py-3 text-right"><div className="flex justify-end gap-2"><button onClick={() => startEditProduct(p)} className="rounded-full border border-[#eadbc9] px-3 py-1.5 text-xs font-bold hover:bg-[#fff0dd]">Edit</button><button onClick={() => toggleProductActive(p)} className="rounded-full border border-[#eadbc9] px-3 py-1.5 text-xs font-bold hover:bg-[#fff0dd]">{p.isActive ? "Archive" : "Restore"}</button></div></td>
+            <td className="px-4 py-3 text-right"><div className="flex justify-end gap-2"><button onClick={() => startEditProduct(p)} className="rounded-full border border-[#eadbc9] px-3 py-1.5 text-xs font-bold hover:bg-[#fff0dd]">Edit</button><button onClick={() => restockProduct(p)} className="rounded-full bg-[#fff0dd] px-3 py-1.5 text-xs font-bold text-[#a35d2e] hover:bg-[#ffe0b8]">Restock</button><button onClick={() => toggleProductActive(p)} className="rounded-full border border-[#eadbc9] px-3 py-1.5 text-xs font-bold hover:bg-[#fff0dd]">{p.isActive ? "Archive" : "Restore"}</button></div></td>
           </tr>)}</tbody>
         </table></div>
         {!products.length && <div className="p-10 text-center text-sm text-[#927c6b]">{loading ? "Loading products…" : "No products found."}</div>}

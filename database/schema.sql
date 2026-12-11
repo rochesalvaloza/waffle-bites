@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS orders (
   subtotal DECIMAL(10,2) NOT NULL,
   delivery_fee DECIMAL(10,2) NOT NULL DEFAULT 0,
   total DECIMAL(10,2) NOT NULL,
+  stock_deducted BOOLEAN NOT NULL DEFAULT 1,
   customer_notes VARCHAR(500) NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -68,6 +69,7 @@ CREATE TABLE IF NOT EXISTS order_items (
   product_name VARCHAR(150) NOT NULL,
   unit_price DECIMAL(10,2) NOT NULL,
   quantity INT UNSIGNED NOT NULL,
+  pieces INT UNSIGNED NULL,
   line_total DECIMAL(10,2) NOT NULL,
   CONSTRAINT fk_order_items_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
   CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
@@ -91,3 +93,22 @@ FROM (
 ) AS seed
 JOIN categories c ON c.name = seed.category
 WHERE NOT EXISTS (SELECT 1 FROM products p WHERE p.name = seed.name);
+
+-- Idempotent upgrade for databases created before cancellation stock restore was added.
+SET @s = (
+  SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE orders ADD COLUMN stock_deducted BOOLEAN NOT NULL DEFAULT 1 AFTER total',
+    'SELECT 1')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'stock_deducted'
+);
+PREPARE stmt FROM @s; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @s = (
+  SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE order_items ADD COLUMN pieces INT UNSIGNED NULL AFTER quantity',
+    'SELECT 1')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'order_items' AND COLUMN_NAME = 'pieces'
+);
+PREPARE stmt FROM @s; EXECUTE stmt; DEALLOCATE PREPARE stmt;

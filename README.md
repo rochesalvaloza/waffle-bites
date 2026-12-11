@@ -59,6 +59,7 @@ In a second terminal, run `npm run dev` and open `http://localhost:5173`.
 - Own rider or third-party delivery
 - GCash payments require manual verification by an admin
 - Order status tracking by order number and customer phone
+- Cancelling an order restores its reserved pieces to stock; reopening a cancelled order reserves them again
 - The admin dashboard's "Today's sales" figure excludes cancelled orders
 - Stock quantity reserved/decremented within the order transaction
 
@@ -72,6 +73,12 @@ The **Products** tab in the admin portal manages the menu through the admin API:
 - `PATCH /api/admin/products/:id` with `{ "isActive": false }` archives a product; `{ "isActive": true }` restores it
 
 Archived products stay in the database but no longer appear in the public menu.
+
+### Restocking
+In the Products table, click **Restock** and enter how many pieces to add. The stock goes up immediately. You can also click **Edit** and type an exact stock quantity if you prefer.
+
+### Stock and cancellations
+Stock is reserved when an order is placed. If an admin cancels that order, the reserved pieces are added back to the product stock automatically. If the order is changed from cancelled back to an active status, the pieces are deducted again (the update fails if there is not enough stock). This also works for Mini Donut piece-count tiers.
 
 ## Admin profile
 

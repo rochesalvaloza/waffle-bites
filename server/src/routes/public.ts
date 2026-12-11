@@ -127,8 +127,8 @@ router.post("/orders", asyncHandler(async (req, res) => {
     const orderNumber = `WB-${new Date().toISOString().slice(0,10).replaceAll("-", "")}-${Math.random().toString(36).slice(2,7).toUpperCase()}`;
     const [insert] = await connection.execute<ResultSetHeader>(
       `INSERT INTO orders
-       (order_number, customer_name, phone, email, fulfillment_type, delivery_type, delivery_address, landmark, payment_method, payment_reference, payment_status, order_status, subtotal, delivery_fee, total, customer_notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 0, ?, ?)`,
+       (order_number, customer_name, phone, email, fulfillment_type, delivery_type, delivery_address, landmark, payment_method, payment_reference, payment_status, order_status, subtotal, delivery_fee, total, stock_deducted, customer_notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 0, ?, 1, ?)`,
       [orderNumber, data.customerName, data.phone, data.email || null, data.fulfillmentType,
        data.fulfillmentType === "delivery" ? data.deliveryType : null,
        data.fulfillmentType === "delivery" ? data.address : null,
@@ -140,9 +140,9 @@ router.post("/orders", asyncHandler(async (req, res) => {
 
     for (const line of orderLines) {
       await connection.execute(
-        `INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity, line_total)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [insert.insertId, line.id, line.name, line.price, line.quantity, line.price * line.quantity]
+        `INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity, pieces, line_total)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [insert.insertId, line.id, line.name, line.price, line.quantity, line.pieces, line.price * line.quantity]
       );
       await connection.execute("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ?", [line.pieces ?? line.quantity, line.id]);
     }
