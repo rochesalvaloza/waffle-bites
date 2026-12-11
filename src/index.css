@@ -8,7 +8,7 @@
   text-rendering: optimizeLegibility;
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; }
+body { margin: 0; min-width: 0; overflow-x: hidden; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 ::selection { background: #ffd9a6; color: #39291f; }
