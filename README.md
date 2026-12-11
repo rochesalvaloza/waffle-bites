@@ -43,6 +43,7 @@ Open the Vite URL (normally `http://localhost:5173`).
 In a second terminal, run `npm run dev` and open `http://localhost:5173`.
 
 - Customer checkout: add products to the bag, then enter customer name, phone, optional email, pickup/delivery details, and payment method.
+- On phones, both the storefront and admin navigation collapse into a hamburger menu (including My Bag for customers and Dashboard/Products/Profile/Log out for admins).
 - Admin login: `http://localhost:5173/admin/login`
 - Admin dashboard and customer orders: `http://localhost:5173/admin/dashboard`
 - Admin products: `http://localhost:5173/admin/products` — add, edit, archive and restore menu items

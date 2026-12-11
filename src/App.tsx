@@ -179,7 +179,7 @@ function Storefront() {
             <button className="ml-1 rounded-lg p-2 md:hidden" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Toggle menu"><Menu/></button>
           </div>
         </div>
-        {mobileMenu && <div className="grid gap-3 border-t border-[#f0e4d5] px-6 py-4 text-sm font-semibold md:hidden"><a href="#home" onClick={() => setMobileMenu(false)}>Home</a><a href="#menu" onClick={() => setMobileMenu(false)}>Our Menu</a><a href="#about" onClick={() => setMobileMenu(false)}>About Us</a><a href="#contact" onClick={() => setMobileMenu(false)}>Contact</a><a className="text-left text-[#d97732]" href="/admin/login">Admin Login</a></div>}
+        {mobileMenu && <div className="grid gap-3 border-t border-[#f0e4d5] px-6 py-4 text-sm font-semibold md:hidden"><a href="#home" onClick={() => setMobileMenu(false)}>Home</a><a href="#menu" onClick={() => setMobileMenu(false)}>Our Menu</a><a href="#about" onClick={() => setMobileMenu(false)}>About Us</a><a href="#contact" onClick={() => setMobileMenu(false)}>Contact</a><button onClick={() => { setMobileMenu(false); setCartOpen(true); }} className="text-left text-[#d97732]">🛍️ My Bag ({totalItems})</button><a className="text-left text-[#d97732]" href="/admin/login">Admin Login</a></div>}
       </header>
 
       <main>
@@ -307,6 +307,7 @@ function AdminPortal() {
     const path = window.location.pathname;
     return path === "/admin/profile" ? "profile" : path === "/admin/products" ? "products" : "dashboard";
   });
+  const [adminMenu, setAdminMenu] = useState(false);
   const [profile, setProfile] = useState<{ id: number; email: string; createdAt?: string } | null>(null);
   const [profileForm, setProfileForm] = useState({ email: "", currentPassword: "", newPassword: "", confirmPassword: "" });
   const [profileSaving, setProfileSaving] = useState(false);
@@ -339,11 +340,11 @@ function AdminPortal() {
   function logout() {
     localStorage.removeItem("waffly-admin-token");
     setToken(""); setOrders([]); setSelected(null); setProfile(null);
-    setProducts([]); setEditingProduct(null); setShowProductForm(false);
+    setProducts([]); setEditingProduct(null); setShowProductForm(false); setAdminMenu(false);
     window.history.replaceState({}, "", "/admin/login");
   }
   function goTo(next: "dashboard" | "products" | "profile") {
-    setView(next); setError(""); setSuccess(""); setSelected(null);
+    setView(next); setError(""); setSuccess(""); setSelected(null); setAdminMenu(false);
     window.history.pushState({}, "", next === "profile" ? "/admin/profile" : next === "products" ? "/admin/products" : "/admin/dashboard");
   }
   useEffect(() => {
@@ -644,7 +645,26 @@ function AdminPortal() {
 
   const visibleOrders = filter === "all" ? orders : orders.filter(o => o.orderStatus === filter);
   return <div className="min-h-screen bg-[#fffaf2] text-[#39291f]">
-    <header className="sticky top-0 z-20 border-b border-[#efdfcc] bg-white/95 backdrop-blur"><div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-6 sm:py-4"><a href="/" className="mr-auto text-lg font-black sm:text-xl">🧇 waffly <span className="text-[#d97732]">bites</span> <span className="ml-1 text-[10px] font-bold uppercase tracking-widest text-[#9a806c] sm:text-xs">Admin</span></a><div className="flex flex-wrap items-center gap-1.5 sm:gap-3"><button onClick={() => goTo("dashboard")} className={`rounded-full px-2.5 py-1.5 text-[11px] font-bold sm:px-3 sm:py-2 sm:text-xs ${view === "dashboard" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Dashboard</button><button onClick={() => goTo("products")} className={`rounded-full px-2.5 py-1.5 text-[11px] font-bold sm:px-3 sm:py-2 sm:text-xs ${view === "products" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Products</button><button onClick={() => goTo("profile")} className={`rounded-full px-2.5 py-1.5 text-[11px] font-bold sm:px-3 sm:py-2 sm:text-xs ${view === "profile" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Profile</button><span className="hidden text-xs font-semibold text-[#806957] lg:block">{email}</span><button onClick={logout} className="rounded-full border border-[#eadbc9] px-2.5 py-1.5 text-[11px] font-bold hover:bg-[#fff0dd] sm:px-4 sm:py-2 sm:text-xs">Log out</button></div></div></header>
+    <header className="sticky top-0 z-20 border-b border-[#efdfcc] bg-white/95 backdrop-blur">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
+        <a href="/" className="text-lg font-black sm:text-xl">🧇 waffly <span className="text-[#d97732]">bites</span> <span className="ml-1 text-[10px] font-bold uppercase tracking-widest text-[#9a806c] sm:text-xs">Admin</span></a>
+        <div className="hidden items-center gap-2 sm:flex">
+          <button onClick={() => goTo("dashboard")} className={`rounded-full px-3 py-2 text-xs font-bold ${view === "dashboard" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Dashboard</button>
+          <button onClick={() => goTo("products")} className={`rounded-full px-3 py-2 text-xs font-bold ${view === "products" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Products</button>
+          <button onClick={() => goTo("profile")} className={`rounded-full px-3 py-2 text-xs font-bold ${view === "profile" ? "bg-[#4a2e20] text-white" : "border border-[#eadbc9] bg-white text-[#806957] hover:bg-[#fff0dd]"}`}>Profile</button>
+          <span className="hidden text-xs font-semibold text-[#806957] lg:block">{email}</span>
+          <button onClick={logout} className="rounded-full border border-[#eadbc9] px-4 py-2 text-xs font-bold hover:bg-[#fff0dd]">Log out</button>
+        </div>
+        <button onClick={() => setAdminMenu(!adminMenu)} className="rounded-lg p-2 sm:hidden" aria-label="Toggle admin menu" aria-expanded={adminMenu}><Menu/></button>
+      </div>
+      {adminMenu && <div className="border-t border-[#efdfcc] bg-white px-4 py-3 sm:hidden">
+        <p className="truncate text-[11px] font-bold text-[#927c6b]">{email}</p>
+        <div className="mt-2 grid gap-1.5">
+          {([["dashboard","📊 Dashboard"],["products","🧇 Products"],["profile","👤 Profile"]] as const).map(([key, label]) => <button key={key} onClick={() => { goTo(key); setAdminMenu(false); }} className={`rounded-xl px-4 py-3 text-left text-sm font-bold ${view === key ? "bg-[#4a2e20] text-white" : "bg-[#fff7ed] text-[#795d4b]"}`}>{label}</button>)}
+          <button onClick={() => { logout(); setAdminMenu(false); }} className="rounded-xl border border-[#eadbc9] px-4 py-3 text-left text-sm font-bold text-[#795d4b]">🚪 Log out</button>
+        </div>
+      </div>}
+    </header>
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       {view === "profile" ? renderProfile() : view === "products" ? renderProducts() : <>
       <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-[.2em] text-[#bd6b35]">Store management</p><h1 className="mt-1 text-3xl font-black">Dashboard</h1><p className="mt-1 text-sm text-[#927c6b]">View sales activity and manage customer orders.</p></div><button onClick={loadDashboard} className="rounded-full border border-[#eadbc9] bg-white px-4 py-2 text-xs font-bold">↻ Refresh</button></div>
